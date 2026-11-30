@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     embedding_model_name: str = "BAAI/bge-small-en-v1.5"
     embedding_dimensions: int = 384
 
-    rerank_enabled: bool = True
+    rerank_enabled: bool = False
     ai_rerank_provider: str = "cross_encoder_local"
     rerank_model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     rerank_candidate_pool_size: int = 20
