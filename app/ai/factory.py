@@ -23,9 +23,4 @@ def get_embedding_provider() -> EmbeddingProvider:
 
 
 def get_rerank_provider() -> RerankProvider:
-    settings = get_settings()
-    if not settings.rerank_enabled:
-        return NoOpRerankProvider()
-    if settings.ai_rerank_provider == "cross_encoder_local":
-        return LocalCrossEncoderRerankProvider()
-    raise ValueError(f"Unknown AI_RERANK_PROVIDER: {settings.ai_rerank_provider}")
+    return NoOpRerankProvider()
