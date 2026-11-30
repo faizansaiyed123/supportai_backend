@@ -11,13 +11,17 @@ def _get_local_model():
     from sentence_transformers import SentenceTransformer
 
     settings = get_settings()
-    return SentenceTransformer(settings.embedding_model_name)
+    return SentenceTransformer(
+        settings.embedding_model_name,
+        device="cpu",
+        model_kwargs={"low_cpu_mem_usage": False},
+    )
 
 
 def _encode(texts: list[str]) -> list[list[float]]:
     """Synchronous model load + encode. Runs in a worker thread - see embed() for why."""
     model = _get_local_model()
-    vectors = model.encode(texts, normalize_embeddings=True)
+    vectors = model.encode(texts, normalize_embeddings=True, device="cpu")
     return [v.tolist() for v in vectors]
 
 
