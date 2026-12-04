@@ -89,8 +89,8 @@ services:
       # Importing app.core.config (which alembic/env.py and the scripts both do) validates the full
       # Settings model, so every REQUIRED field must be present here - jwt_secret is required even
       # though migrations never touch auth.
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://supportai:supportai_dev_password@db:5432/supportai}
-      DATABASE_URL_SYNC: ${DATABASE_URL_SYNC:-postgresql+psycopg://supportai:supportai_dev_password@db:5432/supportai}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-supportai}:${POSTGRES_PASSWORD:-supportai_dev_password}@db:5432/${POSTGRES_DB:-supportai}}
+      DATABASE_URL_SYNC: ${DATABASE_URL_SYNC:-postgresql+psycopg://${POSTGRES_USER:-supportai}:${POSTGRES_PASSWORD:-supportai_dev_password}@db:5432/${POSTGRES_DB:-supportai}}
       JWT_SECRET: ${JWT_SECRET:-change_me_to_a_long_random_value_in_real_envs}
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -106,8 +106,8 @@ services:
     image: supportai-backend:local
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://supportai:supportai_dev_password@db:5432/supportai}
-      DATABASE_URL_SYNC: ${DATABASE_URL_SYNC:-postgresql+psycopg://supportai:supportai_dev_password@db:5432/supportai}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-supportai}:${POSTGRES_PASSWORD:-supportai_dev_password}@db:5432/${POSTGRES_DB:-supportai}}
+      DATABASE_URL_SYNC: ${DATABASE_URL_SYNC:-postgresql+psycopg://${POSTGRES_USER:-supportai}:${POSTGRES_PASSWORD:-supportai_dev_password}@db:5432/${POSTGRES_DB:-supportai}}
       JWT_SECRET: ${JWT_SECRET:-change_me_to_a_long_random_value_in_real_envs}
       JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
       ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
@@ -133,6 +133,8 @@ services:
       RERANK_TOP_N: ${RERANK_TOP_N:-5}
       HOSTED_AI_API_KEY: ${HOSTED_AI_API_KEY:-}
       HOSTED_AI_BASE_URL: ${HOSTED_AI_BASE_URL:-}
+      HOSTED_AI_MODEL: ${HOSTED_AI_MODEL:-gpt-4o-mini}
+      RATE_LIMIT_PUBLIC_SUPPORT_PER_MINUTE: ${RATE_LIMIT_PUBLIC_SUPPORT_PER_MINUTE:-10}
       # Dev-stack-only rate limit overrides. The defaults in app/core/config.py (5
       # registrations/min, 10 logins/min per IP) are tuned for abuse resistance; the Playwright
       # suite registers a fresh org for nearly every test from one client IP, which trips them and
@@ -178,8 +180,8 @@ services:
     image: supportai-backend:local
     restart: unless-stopped
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://supportai:supportai_dev_password@db:5432/supportai}
-      DATABASE_URL_SYNC: ${DATABASE_URL_SYNC:-postgresql+psycopg://supportai:supportai_dev_password@db:5432/supportai}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-supportai}:${POSTGRES_PASSWORD:-supportai_dev_password}@db:5432/${POSTGRES_DB:-supportai}}
+      DATABASE_URL_SYNC: ${DATABASE_URL_SYNC:-postgresql+psycopg://${POSTGRES_USER:-supportai}:${POSTGRES_PASSWORD:-supportai_dev_password}@db:5432/${POSTGRES_DB:-supportai}}
       JWT_SECRET: ${JWT_SECRET:-change_me_to_a_long_random_value_in_real_envs}
       ENVIRONMENT: ${ENVIRONMENT:-development}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}

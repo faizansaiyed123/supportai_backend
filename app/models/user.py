@@ -19,13 +19,15 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
 
 class RefreshToken(UUIDPrimaryKeyMixin, Base):
-    """See DECISIONS.md D012. token_hash only. family_id groups tokens from the same login
-    session for rotation/reuse-detection."""
+    """Rotating refresh token bound to the organization used at login."""
 
     __tablename__ = "refresh_tokens"
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
     )
     token_hash: Mapped[str] = mapped_column(String(255), nullable=False, unique=True, index=True)
     family_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False, index=True)

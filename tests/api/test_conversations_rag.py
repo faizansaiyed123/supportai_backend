@@ -209,7 +209,8 @@ async def test_list_conversations_and_messages_with_citations(client, db_session
     assert messages_resp.status_code == 200
     messages = messages_resp.json()["messages"]
     assert len(messages) == 2  # customer question + ai answer
-    assert messages[0]["role"] == "customer"
+    assert messages[0]["role"] == "internal"  # Internal AI-assist messages are not customer-visible replies.
+    assert messages[1]["role"] == "internal_ai"
     assert messages[1]["role"] == "ai"
     assert len(messages[1]["citations"]) == 1
     assert messages[1]["citations"][0]["chunk_id"] == str(chunk.id)
@@ -231,3 +232,39 @@ async def test_list_messages_for_other_orgs_conversation_404s(client, db_session
     )
     assert resp.status_code == 404
 
+
+
+@pytest.mark.asyncio
+async def test_ask_question_abstains_when_retrieved_chunks_are_unrelated(
+    client, db_session, seeded_roles, monkeypatch
+):
+    token, org_id = await _register_and_login(
+        client, db_session, seeded_roles, slug="acme-unrelated", email="owner@acme-unrelated.test"
+    )
+    await _seed_ready_document_with_chunk(
+        db_session, org_id=org_id,
+        content="The office cafeteria serves lunch from eleven until two on weekdays.",
+    )
+    import app.services.rag as rag_module
+    import app.services.retrieval as retrieval_module
+    from app.ai.reranking import NoOpRerankProvider
+
+    class _NeverGenerate:
+        async def generate(self, *, system_prompt, user_prompt, max_tokens=1024):
+            raise AssertionError("Unrelated retrieved content must never reach generation.")
+
+    monkeypatch.setattr(rag_module, "get_embedding_provider", lambda: _FakeEmbeddingProvider())
+    monkeypatch.setattr(rag_module, "get_generation_provider", lambda: _NeverGenerate())
+    monkeypatch.setattr(retrieval_module, "get_rerank_provider", lambda: NoOpRerankProvider())
+    headers = {"Authorization": f"Bearer {token}"}
+    conversation = await client.post(f"/api/orgs/{org_id}/conversations", json={}, headers=headers)
+    assert conversation.status_code == 201
+    response = await client.post(
+        f"/api/orgs/{org_id}/conversations/{conversation.json()['id']}/messages",
+        json={"question": "How do I request a refund?"}, headers=headers,
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["low_confidence"] is True
+    assert body["citations"] == []
+    assert "couldn't find verified information" in body["message"].lower()

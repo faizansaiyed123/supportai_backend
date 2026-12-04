@@ -1,8 +1,8 @@
 import uuid
 
-from sqlalchemy import ForeignKey, String, Text
+from sqlalchemy import ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.models.knowledge import created_at_column
@@ -34,10 +34,21 @@ class Ticket(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
     title: Mapped[str] = mapped_column(String(500), nullable=False)
+    customer: Mapped[Customer] = relationship("Customer", lazy="selectin")
+
+    __table_args__ = (
+        Index(
+            "uq_ticket_org_conversation",
+            "org_id",
+            "conversation_id",
+            unique=True,
+            postgresql_where=conversation_id.is_not(None),
+        ),
+    )
 
 
 class TicketNote(UUIDPrimaryKeyMixin, Base):
-    """Internal-only agent notes - never returned on any customer-facing endpoint."""
+    """Internal-only agent notes. They are served only from authenticated staff endpoints."""
 
     __tablename__ = "ticket_notes"
 

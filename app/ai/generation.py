@@ -49,7 +49,7 @@ class HostedOpenAICompatibleProvider(GenerationProvider):
                 "Hosted AI provider selected but HOSTED_AI_API_KEY/HOSTED_AI_BASE_URL not set"
             )
         payload = {
-            "model": settings.ollama_model,
+            "model": settings.hosted_ai_model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},

@@ -1,4 +1,4 @@
-"""Selects the configured provider implementation from settings."""
+"""Select AI providers from validated application settings."""
 from app.ai.base import EmbeddingProvider, GenerationProvider, RerankProvider
 from app.ai.embeddings import LocalSentenceTransformersProvider
 from app.ai.generation import HostedOpenAICompatibleProvider, OllamaGenerationProvider
@@ -23,4 +23,9 @@ def get_embedding_provider() -> EmbeddingProvider:
 
 
 def get_rerank_provider() -> RerankProvider:
-    return NoOpRerankProvider()
+    settings = get_settings()
+    if not settings.rerank_enabled:
+        return NoOpRerankProvider()
+    if settings.ai_rerank_provider == "cross_encoder_local":
+        return LocalCrossEncoderRerankProvider()
+    raise ValueError(f"Unknown AI_RERANK_PROVIDER: {settings.ai_rerank_provider}")

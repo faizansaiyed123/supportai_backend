@@ -47,7 +47,7 @@ def test_rerank_reorders_by_score_descending(monkeypatch):
     assert len(result) == retrieval_module.get_settings().rerank_top_n
 
 
-def test_rerank_falls_back_to_original_order_on_provider_error(monkeypatch):
+def test_rerank_abstains_on_provider_error(monkeypatch):
     candidates = _make_candidates(10)
 
     def _raise(*, query, documents):
@@ -55,11 +55,10 @@ def test_rerank_falls_back_to_original_order_on_provider_error(monkeypatch):
 
     monkeypatch.setattr(retrieval_module, "get_rerank_provider", lambda: _StubProvider(_raise))
     result = rerank("q", candidates)
-    top_n = retrieval_module.get_settings().rerank_top_n
-    assert [c.chunk_id for c in result] == [f"c{i}" for i in range(top_n)]
+    assert result == []
 
 
-def test_rerank_falls_back_on_score_count_mismatch(monkeypatch):
+def test_rerank_abstains_on_score_count_mismatch(monkeypatch):
     candidates = _make_candidates(10)
     monkeypatch.setattr(
         retrieval_module,
@@ -67,8 +66,7 @@ def test_rerank_falls_back_on_score_count_mismatch(monkeypatch):
         lambda: _StubProvider(lambda *, query, documents: [1.0, 2.0]),  # wrong length
     )
     result = rerank("q", candidates)
-    top_n = retrieval_module.get_settings().rerank_top_n
-    assert [c.chunk_id for c in result] == [f"c{i}" for i in range(top_n)]
+    assert result == []
 
 
 def test_rerank_equal_scores_preserve_original_order(monkeypatch):

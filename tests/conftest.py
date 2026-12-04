@@ -17,6 +17,7 @@ from app.core.rate_limit import (
     _ask_question_limiter,
     _login_limiter,
     _password_reset_limiter,
+    _public_support_limiter,
     _register_limiter,
     _ticket_write_limiter,
     _upload_limiter,
@@ -47,6 +48,7 @@ def reset_rate_limits():
         _login_limiter(),
         _register_limiter(),
         _password_reset_limiter(),
+        _public_support_limiter(),
         _upload_limiter(),
         _ask_question_limiter(),
         _ticket_write_limiter(),
@@ -77,29 +79,23 @@ async def db_session():
 
 @pytest_asyncio.fixture
 async def seeded_roles(db_session):
-    """Seed the four system roles (owner/admin/agent/viewer) if not already present.
-    Many tests need these roles to exist for register/login to work; this fixture
-    is NOT autouse so that tests that need a fresh, empty roles table (e.g.
-    role-permission audits) opt in explicitly and control their own seeding."""
+    """Seed the exact runtime role matrix used by the application."""
     from sqlalchemy import select
+    from scripts.seed_roles import SYSTEM_ROLES
 
-    existing = await db_session.execute(
-        select(Role).where(Role.org_id.is_(None))
-    )
-    roles_present = {r.name: r for r in existing.scalars().all()}
+    existing = await db_session.execute(select(Role).where(Role.org_id.is_(None)))
+    roles_present = {role.name: role for role in existing.scalars().all()}
 
-    system_roles = {
-        "owner": ["*"],
-        "admin": ["memberships:manage", "audit_logs:read", "knowledge:create", "knowledge:manage", "customers:manage", "tickets:manage", "tickets:read_all"],
-        "agent": ["knowledge:read", "tickets:read", "tickets:manage", "customers:read", "members:read"],
-        "viewer": ["knowledge:read", "customers:read", "tickets:read"],
-    }
-
-    for name, perms in system_roles.items():
-        if name not in roles_present:
-            db_session.add(Role(org_id=None, name=name, permissions=perms))
+    # Keep integration authorization tests on the exact same permission contract as runtime.
+    for name, permissions in SYSTEM_ROLES.items():
+        role = roles_present.get(name)
+        if role is None:
+            db_session.add(Role(org_id=None, name=name, permissions=permissions))
+        else:
+            role.permissions = permissions
     await db_session.commit()
-    return roles_present
+    refreshed = await db_session.execute(select(Role).where(Role.org_id.is_(None)))
+    return {role.name: role for role in refreshed.scalars().all()}
 
 
 @pytest_asyncio.fixture

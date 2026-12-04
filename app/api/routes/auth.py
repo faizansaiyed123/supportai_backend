@@ -119,8 +119,8 @@ async def refresh(request: Request, response: Response, db: AsyncSession = Depen
 
 
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(response: Response, actor: Actor = Depends(get_current_actor), db: AsyncSession = Depends(get_db)):
-    await auth_service.revoke_all_sessions_for_user(db, user_id=actor.user_id)
+async def logout(request: Request, response: Response, actor: Actor = Depends(get_current_actor), db: AsyncSession = Depends(get_db)):
+    await auth_service.revoke_refresh_session(db, raw_refresh_token=request.cookies.get(_REFRESH_COOKIE_NAME))
     response.delete_cookie(_REFRESH_COOKIE_NAME, path=_REFRESH_COOKIE_PATH)
 
 
