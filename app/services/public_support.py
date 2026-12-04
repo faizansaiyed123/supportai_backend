@@ -285,6 +285,20 @@ async def send_public_message(
         conversation_id=conversation_id,
         access_token=access_token,
     )
+    # Serialize every customer reply with escalation, assignment and resolution. Otherwise
+    # a request that read "open" before a concurrent handoff could still generate an AI
+    # answer after the conversation had already been assigned to a human.
+    locked_result = await db.execute(
+        select(Conversation)
+        .where(
+            Conversation.id == conversation.id,
+            Conversation.org_id == conversation.org_id,
+        )
+        .with_for_update()
+    )
+    conversation = locked_result.scalar_one_or_none()
+    if conversation is None:
+        raise InvalidCustomerTokenError()
     if conversation.status in {"resolved", "closed"}:
         raise PublicConversationClosedError()
 
@@ -293,17 +307,6 @@ async def send_public_message(
         raise ValueError("Message cannot be empty.")
 
     if conversation.status in {"escalated", "in_progress", "pending"}:
-        locked_result = await db.execute(
-            select(Conversation)
-            .where(
-                Conversation.id == conversation.id,
-                Conversation.org_id == conversation.org_id,
-            )
-            .with_for_update()
-        )
-        conversation = locked_result.scalar_one()
-        if conversation.status in {"resolved", "closed"}:
-            raise PublicConversationClosedError()
         db.add(
             Message(
                 org_id=conversation.org_id,
