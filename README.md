@@ -88,7 +88,7 @@ Settings that usually need attention:
 | `ALLOWED_ORIGINS` | `http://localhost:3000` | Must exactly match the frontend origin; CORS forbids a wildcard for cookie-authenticated requests |
 | `OLLAMA_MODEL` | `llama3.1:8b` | Generation model to pull |
 | `EMBEDDING_MODEL_NAME` | `BAAI/bge-small-en-v1.5` | Must match `EMBEDDING_DIMENSIONS` (384) |
-| `RERANK_MODEL_NAME` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Reranking model |
+| `RERANK_MODEL_NAME` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Reranking model (downloaded on first use) |\n| `AI_GENERATION_PROVIDER` | `ollama` | `ollama` or `hosted_openai_compatible` |\n| `HOSTED_AI_MODEL` | `gpt-4o-mini` | Model identifier for the hosted OpenAI-compatible endpoint |\n| `HOSTED_AI_BASE_URL` | empty | Provider API base URL (including `/v1` when required) |
 | `API_HOST_PORT` | `8000` | Host port for the API |
 | `POSTGRES_HOST_PORT` | `5434` | Host port for PostgreSQL |
 | `OLLAMA_HOST_PORT` | `11434` | Host port for Ollama |
@@ -96,6 +96,21 @@ Settings that usually need attention:
 
 Docker hosts are used internally (`db`, `ollama`), not `localhost`, so the same values work
 whether the API runs in a container or on the host.
+
+## Customer support portal
+
+Each organization has a public customer entry point at:
+
+`https://<your-frontend-host>/support/<organization-slug>`
+
+Owners and admins can retrieve the exact relative path from the authenticated API:
+`GET /api/orgs/{org_id}/support-link`. The public thread is protected by a random,
+conversation-specific bearer token stored only as a hash in the database. Customers can
+continue a conversation within their browser session; agents see only assigned work.
+
+This release provides a hosted support page, not an embeddable JavaScript widget or email
+channel. Configure your frontend domain, organization slug and customer-data retention policy
+before sharing the link.
 
 ## Connecting the frontend
 
@@ -120,9 +135,13 @@ JWT_SECRET=replace-with-32+-random-chars
 # The origin the frontend is actually served from. Cookies are Secure in production, so this
 # must be an https origin, and CORS forbids a wildcard because auth uses credentials.
 ALLOWED_ORIGINS=https://supportai.example.com
-# A non-default DB password. POSTGRES_HOST_PORT stays on the host (5434) so a native Postgres
-# can coexist; container-to-container URLs always use db:5432.
-POSTGRES_PASSWORD=...
+# Keep the database container and both application DSNs aligned when changing credentials.
+POSTGRES_USER=supportai
+POSTGRES_PASSWORD=replace-with-a-strong-database-password
+POSTGRES_DB=supportai
+DATABASE_URL=postgresql+asyncpg://supportai:replace-with-a-strong-database-password@db:5432/supportai
+DATABASE_URL_SYNC=postgresql+psycopg://supportai:replace-with-a-strong-database-password@db:5432/supportai
+# POSTGRES_HOST_PORT stays on the host (5434); container-to-container URLs use db:5432.
 ```
 
 Then:
@@ -161,7 +180,7 @@ scale choices become the bottleneck:
 
 - **The model runs in a single local Ollama instance** (`ollama` service, `llama3.1:8b`). Ollama is
   not horizontally scalable (~1 rps/GPU). For real concurrency, switch to a hosted/turbine provider
-  (`AI_GENERATION_PROVIDER=hosted` + `HOSTED_AI_API_KEY`/`HOSTED_AI_BASE_URL`) or a dedicated
+  (`AI_GENERATION_PROVIDER=hosted_openai_compatible` + `HOSTED_AI_API_KEY`, `HOSTED_AI_BASE_URL`, and `HOSTED_AI_MODEL`) or a dedicated
   model-serving cluster (vLLM/TGI) behind a router.
 - **The rate limiter is in-process** (`app/core/rate_limit.py`). It is correct only for a single
   `api` process; running `API_WORKERS > 1` or multiple `api` replicas resets limits per process —
@@ -172,7 +191,7 @@ scale choices become the bottleneck:
 - **PostgreSQL is a single instance** on a Docker volume. For capacity/HA use a managed database
   (or replicated Postgres) with **PgBouncer** between it and the app.
 
-In short: for a team, `python run.py` behind Caddy/Nginx with TLS is production. For millions of
+In short: this is a single-host self-hosted deployment baseline. Before production, configure a real mail provider for invitation/password-reset delivery, shared rate limiting for multiple API processes, backups/monitoring, and a customer-data retention policy. For a small team, run it behind Caddy/Nginx with TLS. For millions of
 users, swap the LLM provider, externalize rate limiting, add PgBouncer + a managed database, and
 run multiple replicas — this Compose file is the single-host starting point, not that fleet.
 

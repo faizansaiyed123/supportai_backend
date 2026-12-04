@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import AliasPath, BaseModel, Field
 
 
 class TicketCreateRequest(BaseModel):
@@ -17,6 +17,9 @@ class TicketPublic(BaseModel):
     status: str
     priority: str
     customer_id: uuid.UUID
+    customer_name: str | None = Field(default=None, validation_alias=AliasPath("customer", "name"))
+    customer_email: str | None = Field(default=None, validation_alias=AliasPath("customer", "email"))
+    conversation_id: uuid.UUID | None
     assigned_agent_id: uuid.UUID | None
     created_at: datetime
 

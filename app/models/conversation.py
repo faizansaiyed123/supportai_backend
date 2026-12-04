@@ -20,6 +20,10 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     assigned_agent_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
+    # High-entropy bearer credential for one customer thread. Only its SHA-256 hash is stored.
+    customer_access_token_hash: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, unique=True
+    )
 
 
 class Message(UUIDPrimaryKeyMixin, Base):
@@ -29,7 +33,8 @@ class Message(UUIDPrimaryKeyMixin, Base):
     conversation_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    role: Mapped[str] = mapped_column(String(20), nullable=False)  # customer|ai|agent|system
+    # customer/ai/agent/system. Internal notes stay in TicketNote, never in customer-visible messages.
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     created_at = created_at_column()
 
@@ -53,7 +58,7 @@ class MessageFeedback(UUIDPrimaryKeyMixin, Base):
     message_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("messages.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    rating: Mapped[str] = mapped_column(String(20), nullable=False)  # thumbs_up|thumbs_down
+    rating: Mapped[str] = mapped_column(String(20), nullable=False)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True

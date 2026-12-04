@@ -16,11 +16,12 @@ set -e
 echo "[init] waiting for postgres..."
 python - <<'PY'
 import asyncio
+import os
 import time
 
 import asyncpg
 
-DSN = "postgresql://supportai:supportai_dev_password@db:5432/supportai"
+DSN = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1)
 
 
 async def probe() -> None:

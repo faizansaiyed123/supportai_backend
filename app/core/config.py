@@ -50,9 +50,12 @@ class Settings(BaseSettings):
     rerank_model_name: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
     rerank_candidate_pool_size: int = 20
     rerank_top_n: int = 5
+    rag_min_rerank_score: float = 0.0
+    rag_min_keyword_coverage: float = 0.30
 
     hosted_ai_api_key: str | None = None
     hosted_ai_base_url: str | None = None
+    hosted_ai_model: str = "gpt-4o-mini"
 
     # Rate limits (see app/core/rate_limit.py). The defaults are the production-safe values;
     # they're settings rather than hardcoded constants only so a test/CI environment can raise
@@ -64,6 +67,7 @@ class Settings(BaseSettings):
     rate_limit_upload_per_minute: int = 20
     rate_limit_ask_question_per_minute: int = 30
     rate_limit_ticket_write_per_minute: int = 60
+    rate_limit_public_support_per_minute: int = 10
 
     # Procrastinate worker: parallel in-process jobs per worker replica. Scale by running
     # multiple `worker` container replicas AND raising this, not by one giant worker.

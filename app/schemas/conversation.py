@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 
 class ConversationCreateRequest(BaseModel):
@@ -10,6 +10,7 @@ class ConversationCreateRequest(BaseModel):
 
 class ConversationPublic(BaseModel):
     id: uuid.UUID
+    customer_id: uuid.UUID | None = None
     status: str
     assigned_agent_id: uuid.UUID | None
     created_at: datetime
@@ -19,6 +20,10 @@ class ConversationPublic(BaseModel):
 
 class AskQuestionRequest(BaseModel):
     question: str = Field(min_length=1, max_length=5000)
+
+
+class AgentReplyRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=5000)
 
 
 class CitationPublic(BaseModel):
@@ -32,6 +37,8 @@ class AnswerResponse(BaseModel):
     message: str
     citations: list[CitationPublic]
     low_confidence: bool
+    escalated: bool = False
+    ticket_id: uuid.UUID | None = None
 
 
 class MessagePublic(BaseModel):
@@ -48,3 +55,24 @@ class MessageListResponse(BaseModel):
 
 class ConversationListResponse(BaseModel):
     conversations: list[ConversationPublic]
+
+
+class PublicSupportStartRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    email: EmailStr
+    message: str = Field(min_length=1, max_length=5000)
+
+
+class PublicSupportMessageRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=5000)
+
+
+class PublicConversationSnapshot(BaseModel):
+    conversation_id: uuid.UUID
+    status: str
+    ticket_id: uuid.UUID | None
+    messages: list[MessagePublic]
+
+
+class PublicSupportStartResponse(PublicConversationSnapshot):
+    customer_access_token: str
