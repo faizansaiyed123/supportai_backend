@@ -114,7 +114,9 @@ async def rotate_refresh_token(
     ip_address: str | None = None,
 ) -> tuple[str, str, User, Membership]:
     result = await db.execute(
-        select(RefreshToken).where(RefreshToken.token_hash == _hash_token(raw_refresh_token))
+        select(RefreshToken)
+        .where(RefreshToken.token_hash == _hash_token(raw_refresh_token))
+        .with_for_update()
     )
     token_row = result.scalar_one_or_none()
     if token_row is None:

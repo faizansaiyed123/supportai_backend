@@ -73,22 +73,13 @@ async def test_public_customer_to_agent_resolution_is_one_consistent_thread(
     assert body["messages"][0]["role"] == "customer"
     assert body["messages"][1]["role"] == "ai"
 
-    # Staff AI-assist prompts and answers are private even on a customer-linked conversation.
-    staff_ai = await client.post(
-        f"/api/orgs/{org_id}/conversations/{conversation_id}/messages",
-        json={"question": "What should I check before I reply?"},
-        headers=owner_headers,
-    )
-    assert staff_ai.status_code == 200, staff_ai.text
-    private_thread = await client.get(
-        f"/api/public/conversations/{conversation_id}",
-        headers={"X-Support-Conversation-Token": customer_token},
-    )
-    assert private_thread.status_code == 200
-    assert all(
-        message["role"] not in {"internal", "internal_ai"}
-        for message in private_thread.json()["messages"]
-    )
+    captured_queries: list[str] = []
+
+    async def capture_hybrid_query(db, *, actor, query, query_embedding):
+        captured_queries.append(query)
+        return []
+
+    monkeypatch.setattr(rag_module, "hybrid_search", capture_hybrid_query)
 
     tickets = await client.get(f"/api/orgs/{org_id}/tickets", headers=owner_headers)
     assert tickets.status_code == 200
@@ -119,6 +110,29 @@ async def test_public_customer_to_agent_resolution_is_one_consistent_thread(
     assert assigned.json()["assigned_agent_id"] == invite.json()["user_id"]
     assert assigned.json()["status"] == "in_progress"
 
+    pending = await client.post(
+        f"/api/orgs/{org_id}/tickets/{ticket_id}/status",
+        json={"status": "pending"},
+        headers=agent_headers,
+    )
+    assert pending.status_code == 200, pending.text
+    assert pending.json()["status"] == "pending"
+
+    reassigned = await client.post(
+        f"/api/orgs/{org_id}/tickets/{ticket_id}/assign",
+        params={"agent_id": invite.json()["user_id"]},
+        headers=owner_headers,
+    )
+    assert reassigned.status_code == 200, reassigned.text
+    assert reassigned.json()["status"] == "in_progress"
+
+    conversation_detail = await client.get(
+        f"/api/orgs/{org_id}/conversations/{conversation_id}",
+        headers=agent_headers,
+    )
+    assert conversation_detail.status_code == 200
+    assert conversation_detail.json()["status"] == "in_progress"
+
     my_work = await client.get(
         f"/api/orgs/{org_id}/tickets", params={"mine": "true"}, headers=agent_headers
     )
@@ -147,6 +161,21 @@ async def test_public_customer_to_agent_resolution_is_one_consistent_thread(
     )
     assert reply.status_code == 201, reply.text
     assert reply.json()["role"] == "agent"
+
+    # Private AI-assist retrieval includes prior customer and human-agent context, but
+    # excludes prior AI answers. This keeps follow-ups grounded in the support transcript.
+    staff_ai = await client.post(
+        f"/api/orgs/{org_id}/conversations/{conversation_id}/messages",
+        json={"question": "What should I check before I reply?"},
+        headers=agent_headers,
+    )
+    assert staff_ai.status_code == 200, staff_ai.text
+    assert any(
+        "I was charged twice" in query
+        and "I found the duplicate charge" in query
+        and "What should I check before I reply" in query
+        for query in captured_queries
+    )
 
     customer_headers = {"X-Support-Conversation-Token": customer_token}
     thread = await client.get(
@@ -177,6 +206,13 @@ async def test_public_customer_to_agent_resolution_is_one_consistent_thread(
         headers=customer_headers,
     )
     assert rejected_reply.status_code == 409
+
+    rejected_reassignment = await client.post(
+        f"/api/orgs/{org_id}/tickets/{ticket_id}/assign",
+        params={"agent_id": invite.json()["user_id"]},
+        headers=owner_headers,
+    )
+    assert rejected_reassignment.status_code == 409
 
 
 @pytest.mark.asyncio

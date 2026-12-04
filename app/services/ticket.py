@@ -159,9 +159,13 @@ async def assign_ticket(
     if actor.role not in {"owner", "admin"}:
         raise InvalidAssigneeError("Only an owner or admin can assign tickets.")
     ticket, conversation = await _lock_ticket_for_update(db, actor=actor, ticket_id=ticket_id)
+    if ticket.status in {"resolved", "closed"}:
+        raise InvalidTicketStateError(
+            "Reopen a resolved or closed ticket before assigning it."
+        )
     await _require_active_agent(db, org_id=actor.org_id, agent_id=agent_id)
     ticket.assigned_agent_id = agent_id
-    if ticket.status == "open":
+    if ticket.status in {"open", "pending"}:
         ticket.status = "in_progress"
     if conversation is not None:
         conversation.assigned_agent_id = agent_id

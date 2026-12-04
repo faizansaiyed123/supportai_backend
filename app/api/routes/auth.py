@@ -2,7 +2,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import Actor, get_current_actor
 from app.core.config import get_settings
 from app.core.rate_limit import (
     rate_limit_login,
@@ -152,10 +151,9 @@ async def refresh(
 async def logout(
     request: Request,
     response: Response,
-    actor: Actor = Depends(get_current_actor),
     db: AsyncSession = Depends(get_db),
 ):
-    # Revoke only the presented browser refresh session.
+    # The HttpOnly refresh cookie itself authorizes revoking only this browser session.
     await auth_service.revoke_refresh_session(
         db,
         raw_refresh_token=request.cookies.get(_REFRESH_COOKIE_NAME),

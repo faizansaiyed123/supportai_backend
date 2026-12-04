@@ -128,6 +128,8 @@ async def assign_ticket(
         raise HTTPException(status_code=404, detail="Ticket not found") from None
     except ticket_service.InvalidAssigneeError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ticket_service.InvalidTicketStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post(

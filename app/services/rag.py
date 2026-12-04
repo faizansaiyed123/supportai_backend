@@ -50,13 +50,13 @@ async def _build_retrieval_query(
     conversation_id,
     current_question: str,
     current_message_id,
-    message_role: str,
+    message_roles: list[str],
 ) -> str:
     result = await db.execute(
         select(Message)
         .where(
             Message.conversation_id == conversation_id,
-            Message.role == message_role,
+            Message.role.in_(message_roles),
         )
         .order_by(Message.created_at.desc())
         .limit(_MAX_PRIOR_TURNS_FOR_RETRIEVAL + 1)
@@ -148,7 +148,14 @@ async def answer_question(
         conversation_id=conversation.id,
         current_question=question,
         current_message_id=user_message.id,
-        message_role="customer" if actor.role == "customer" else "internal",
+        # Exclude previous AI output so a hallucination cannot reinforce itself. Public
+        # follow-ups use the earlier human reply as context; private agent-assist questions
+        # use the customer/agent transcript plus earlier staff prompts.
+        message_roles=(
+            ["customer", "agent"]
+            if actor.role == "customer"
+            else ["customer", "agent", "internal"]
+        ),
     )
     try:
         embedding_provider = get_embedding_provider()

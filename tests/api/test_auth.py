@@ -84,3 +84,45 @@ async def test_refresh_rotates_token_and_old_token_reuse_is_rejected(client, db_
 async def test_protected_endpoint_rejects_missing_token(client):
     resp = await client.post("/api/auth/logout")
     assert resp.status_code == 401
+
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_only_presented_session_after_membership_is_suspended(
+    client, db_session, seeded_roles
+):
+    from sqlalchemy import select
+
+    from app.models.organization import Membership
+    from app.models.user import RefreshToken
+
+    await client.post("/api/auth/register", json=REGISTER_PAYLOAD)
+    login = await client.post(
+        "/api/auth/login",
+        json={
+            "email": REGISTER_PAYLOAD["email"],
+            "password": REGISTER_PAYLOAD["password"],
+            "organization_slug": REGISTER_PAYLOAD["organization_slug"],
+        },
+    )
+    assert login.status_code == 200
+    refresh_cookie = login.cookies["refresh_token"]
+
+    membership_result = await db_session.execute(
+        select(Membership).where(Membership.status == "active")
+    )
+    membership = membership_result.scalar_one()
+    membership.status = "suspended"
+    await db_session.commit()
+
+    # Logout must remain possible even after membership revocation. The exact
+    # refresh-token cookie scopes the operation to this browser session.
+    client.cookies.set("refresh_token", refresh_cookie)
+    logout = await client.post("/api/auth/logout")
+    assert logout.status_code == 204
+
+    token_result = await db_session.execute(
+        select(RefreshToken).where(RefreshToken.user_id == membership.user_id)
+    )
+    token = token_result.scalar_one()
+    assert token.revoked_at is not None
