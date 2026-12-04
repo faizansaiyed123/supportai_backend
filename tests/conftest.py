@@ -1,5 +1,4 @@
 """Shared fixtures for the real PostgreSQL + pgvector integration test suite."""
-import asyncio
 import os
 
 import pytest
@@ -28,13 +27,6 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql+asyncpg://supportai:supportai_dev_password@db:5432/supportai_test",
 )
-
-
-@pytest.fixture(scope="session")
-def event_loop():
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
 
 
 @pytest.fixture(autouse=True)
