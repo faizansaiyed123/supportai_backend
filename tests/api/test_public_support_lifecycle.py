@@ -51,7 +51,7 @@ async def test_public_customer_to_agent_resolution_is_one_consistent_thread(
     monkeypatch.setattr(retrieval_module, "get_rerank_provider", lambda: NoOpRerankProvider())
 
     owner_token, org_id = await _register_owner(
-        client, slug="customer-lifecycle", email="owner@customer-lifecycle.test"
+        client, slug="customer-lifecycle", email="owner@customer-lifecycle.com"
     )
     owner_headers = {"Authorization": f"Bearer {owner_token}"}
 
@@ -60,7 +60,7 @@ async def test_public_customer_to_agent_resolution_is_one_consistent_thread(
         "/api/public/orgs/customer-lifecycle/conversations",
         json={
             "name": "Riya Customer",
-            "email": "riya@example.test",
+            "email": "riya@example.com",
             "message": "I was charged twice and need help.",
         },
     )
@@ -98,7 +98,7 @@ async def test_public_customer_to_agent_resolution_is_one_consistent_thread(
     # Invite and activate a real agent, then assign the linked ticket.
     invite = await client.post(
         f"/api/orgs/{org_id}/memberships/invite",
-        json={"email": "agent@customer-lifecycle.test", "full_name": "Support Agent", "role": "agent"},
+        json={"email": "agent@customer-lifecycle.com", "full_name": "Support Agent", "role": "agent"},
         headers=owner_headers,
     )
     assert invite.status_code == 201, invite.text
@@ -186,10 +186,10 @@ async def test_public_thread_requires_its_secret_token(client, db_session, seede
 
     monkeypatch.setattr(rag_module, "get_embedding_provider", lambda: _FakeEmbeddingProvider())
     monkeypatch.setattr(retrieval_module, "get_rerank_provider", lambda: NoOpRerankProvider())
-    await _register_owner(client, slug="private-thread", email="owner@private-thread.test")
+    await _register_owner(client, slug="private-thread", email="owner@private-thread.com")
     start = await client.post(
         "/api/public/orgs/private-thread/conversations",
-        json={"name": "Customer", "email": "customer@example.test", "message": "Need support."},
+        json={"name": "Customer", "email": "customer@example.com", "message": "Need support."},
     )
     conversation_id = start.json()["conversation_id"]
 
@@ -210,7 +210,7 @@ async def test_existing_user_invite_does_not_replace_their_password(
     await client.post(
         "/api/auth/register",
         json={
-            "email": "shared@multi-org.test",
+            "email": "shared@multi-org.com",
             "password": existing_password,
             "full_name": "Existing User",
             "organization_name": "First Org",
@@ -218,7 +218,7 @@ async def test_existing_user_invite_does_not_replace_their_password(
         },
     )
     first_owner, _ = await _register_owner(
-        client, slug="second-org", email="owner@second-org.test"
+        client, slug="second-org", email="owner@second-org.com"
     )
     import jwt
 
@@ -228,7 +228,7 @@ async def test_existing_user_invite_does_not_replace_their_password(
     first_login = await client.post(
         "/api/auth/login",
         json={
-            "email": "shared@multi-org.test",
+            "email": "shared@multi-org.com",
             "password": existing_password,
             "organization_slug": "first-org",
         },
@@ -239,7 +239,7 @@ async def test_existing_user_invite_does_not_replace_their_password(
     )["org_id"]
     invite = await client.post(
         f"/api/orgs/{second_org_id}/memberships/invite",
-        json={"email": "shared@multi-org.test", "full_name": "Existing User", "role": "agent"},
+        json={"email": "shared@multi-org.com", "full_name": "Existing User", "role": "agent"},
         headers={"Authorization": f"Bearer {first_owner}"},
     )
     assert invite.status_code == 201
@@ -252,7 +252,7 @@ async def test_existing_user_invite_does_not_replace_their_password(
     old_password_login = await client.post(
         "/api/auth/login",
         json={
-            "email": "shared@multi-org.test",
+            "email": "shared@multi-org.com",
             "password": existing_password,
             "organization_slug": "second-org",
         },
@@ -260,7 +260,7 @@ async def test_existing_user_invite_does_not_replace_their_password(
     new_password_login = await client.post(
         "/api/auth/login",
         json={
-            "email": "shared@multi-org.test",
+            "email": "shared@multi-org.com",
             "password": "ignored-new-password",
             "organization_slug": "second-org",
         },
@@ -281,14 +281,14 @@ async def test_public_support_persists_handoff_when_rag_raises_unexpected_error(
 
     monkeypatch.setattr(rag_module, "get_embedding_provider", lambda: _BrokenEmbeddingProvider())
     await _register_owner(
-        client, slug="rag-runtime-failure", email="owner@rag-runtime-failure.test"
+        client, slug="rag-runtime-failure", email="owner@rag-runtime-failure.com"
     )
 
     response = await client.post(
         "/api/public/orgs/rag-runtime-failure/conversations",
         json={
             "name": "Grace Customer",
-            "email": "grace@example.test",
+            "email": "grace@example.com",
             "message": "I cannot access my account.",
         },
     )

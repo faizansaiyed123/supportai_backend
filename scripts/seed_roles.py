@@ -21,7 +21,7 @@ SYSTEM_ROLES = {
         "customers:read", "customers:manage",
     ],
     "viewer": [
-        "members:read", "conversations:read", "tickets:read",
+        "conversations:read", "tickets:read",
         "knowledge:read", "customers:read",
     ],
 }

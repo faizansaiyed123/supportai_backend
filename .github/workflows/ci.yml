@@ -31,6 +31,7 @@ jobs:
       ENVIRONMENT: test
       RERANK_ENABLED: "false"
       PYTHONPATH: .
+      LOCAL_STORAGE_PATH: /tmp/supportai-ci-uploads
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

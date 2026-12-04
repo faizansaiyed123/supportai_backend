@@ -239,7 +239,7 @@ async def test_ask_question_abstains_when_retrieved_chunks_are_unrelated(
     client, db_session, seeded_roles, monkeypatch
 ):
     token, org_id = await _register_and_login(
-        client, db_session, seeded_roles, slug="acme-unrelated", email="owner@acme-unrelated.test"
+        client, db_session, seeded_roles, slug="acme-unrelated", email="owner@acme-unrelated.com"
     )
     await _seed_ready_document_with_chunk(
         db_session, org_id=org_id,
