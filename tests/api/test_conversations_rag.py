@@ -128,8 +128,7 @@ async def test_ask_question_with_no_matching_documents_is_low_confidence(client,
 
     class _FakeGenerationNoContext:
         async def generate(self, *, system_prompt, user_prompt, max_tokens=1024):
-            assert "No relevant reference material" in user_prompt
-            return "I don't have enough information to answer that."
+            raise AssertionError("Generation must not run without retrieved evidence.")
 
     monkeypatch.setattr(rag_module, "get_embedding_provider", lambda: _FakeEmbeddingProvider())
     monkeypatch.setattr(rag_module, "get_generation_provider", lambda: _FakeGenerationNoContext())
@@ -147,6 +146,8 @@ async def test_ask_question_with_no_matching_documents_is_low_confidence(client,
     assert ask_resp.status_code == 200
     body = ask_resp.json()
     assert body["citations"] == []
+    assert body["low_confidence"] is True
+    assert "couldn't find verified information" in body["message"].lower()
 
 
 @pytest.mark.asyncio
@@ -209,9 +210,8 @@ async def test_list_conversations_and_messages_with_citations(client, db_session
     assert messages_resp.status_code == 200
     messages = messages_resp.json()["messages"]
     assert len(messages) == 2  # customer question + ai answer
-    assert messages[0]["role"] == "internal"  # Internal AI-assist messages are not customer-visible replies.
+    assert messages[0]["role"] == "internal"
     assert messages[1]["role"] == "internal_ai"
-    assert messages[1]["role"] == "ai"
     assert len(messages[1]["citations"]) == 1
     assert messages[1]["citations"][0]["chunk_id"] == str(chunk.id)
 

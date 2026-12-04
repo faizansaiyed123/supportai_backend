@@ -73,6 +73,23 @@ async def test_public_customer_to_agent_resolution_is_one_consistent_thread(
     assert body["messages"][0]["role"] == "customer"
     assert body["messages"][1]["role"] == "ai"
 
+    # Staff AI-assist prompts and answers are private even on a customer-linked conversation.
+    staff_ai = await client.post(
+        f"/api/orgs/{org_id}/conversations/{conversation_id}/messages",
+        json={"question": "What should I check before I reply?"},
+        headers=owner_headers,
+    )
+    assert staff_ai.status_code == 200, staff_ai.text
+    private_thread = await client.get(
+        f"/api/public/conversations/{conversation_id}",
+        headers={"X-Support-Conversation-Token": customer_token},
+    )
+    assert private_thread.status_code == 200
+    assert all(
+        message["role"] not in {"internal", "internal_ai"}
+        for message in private_thread.json()["messages"]
+    )
+
     tickets = await client.get(f"/api/orgs/{org_id}/tickets", headers=owner_headers)
     assert tickets.status_code == 200
     assert len([ticket for ticket in tickets.json()["tickets"] if ticket["conversation_id"] == conversation_id]) == 1

@@ -1,8 +1,4 @@
-"""Public customer support channel secured by a per-conversation bearer token.
-
-The organization slug is a public tenant locator, not an authorization credential. Every
-subsequent read/reply requires the high-entropy customer token; only its hash is stored.
-"""
+"""Public customer support service with per-thread bearer-token authorization."""
 import hashlib
 import hmac
 import secrets
@@ -19,7 +15,6 @@ from app.models.organization import Organization
 from app.models.ticket import Customer, Ticket
 from app.services import conversation as conversation_service
 from app.services import rag as rag_service
-
 
 logger = get_logger(__name__)
 
@@ -41,7 +36,10 @@ def _token_hash(token: str) -> str:
 
 
 async def _get_authorized_conversation(
-    db: AsyncSession, *, conversation_id: uuid.UUID, access_token: str
+    db: AsyncSession,
+    *,
+    conversation_id: uuid.UUID,
+    access_token: str,
 ) -> Conversation:
     result = await db.execute(
         select(Conversation).where(Conversation.id == conversation_id)
@@ -50,14 +48,19 @@ async def _get_authorized_conversation(
     if (
         conversation is None
         or conversation.customer_access_token_hash is None
-        or not hmac.compare_digest(conversation.customer_access_token_hash, _token_hash(access_token))
+        or not hmac.compare_digest(
+            conversation.customer_access_token_hash,
+            _token_hash(access_token),
+        )
     ):
         raise InvalidCustomerTokenError()
     return conversation
 
 
 async def _thread_snapshot(
-    db: AsyncSession, *, conversation: Conversation
+    db: AsyncSession,
+    *,
+    conversation: Conversation,
 ) -> dict:
     messages_result = await db.execute(
         select(Message)
@@ -84,17 +87,23 @@ async def _thread_snapshot(
             .order_by(MessageCitation.rank.asc())
         )
         for citation, chunk in citations_result.all():
-            citations_by_message.setdefault(citation.message_id, []).append({
-                "chunk_id": chunk.id,
-                "document_id": chunk.document_id,
-                "heading_path": chunk.heading_path,
-                "excerpt": chunk.content[:300],
-            })
+            citations_by_message.setdefault(citation.message_id, []).append(
+                {
+                    "chunk_id": chunk.id,
+                    "document_id": chunk.document_id,
+                    "heading_path": chunk.heading_path,
+                    "excerpt": chunk.content[:300],
+                }
+            )
 
     ticket_result = await db.execute(
-        select(Ticket.id).where(
-            Ticket.org_id == conversation.org_id, Ticket.conversation_id == conversation.id
-        ).order_by(Ticket.created_at.asc()).limit(1)
+        select(Ticket.id)
+        .where(
+            Ticket.org_id == conversation.org_id,
+            Ticket.conversation_id == conversation.id,
+        )
+        .order_by(Ticket.created_at.asc())
+        .limit(1)
     )
     return {
         "conversation_id": conversation.id,
@@ -114,13 +123,24 @@ async def _thread_snapshot(
 
 
 async def _answer_customer_message(
-    db: AsyncSession, *, org_id: uuid.UUID, conversation_id: uuid.UUID, question: str
+    db: AsyncSession,
+    *,
+    org_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    question: str,
 ) -> bool:
-    """Run RAG, or persist a safe abstention and request human help on unexpected failure."""
-    public_actor = Actor(user_id=uuid.UUID(int=0), org_id=org_id, role="customer")
+    """Run RAG or persist a safe abstention and request human help on unexpected failure."""
+    public_actor = Actor(
+        user_id=uuid.UUID(int=0),
+        org_id=org_id,
+        role="customer",
+    )
     try:
         result = await rag_service.answer_question(
-            db, actor=public_actor, conversation_id=conversation_id, question=question
+            db,
+            actor=public_actor,
+            conversation_id=conversation_id,
+            question=question,
         )
         return result.low_confidence
     except Exception as exc:
@@ -133,37 +153,57 @@ async def _answer_customer_message(
         await db.rollback()
         conversation_result = await db.execute(
             select(Conversation).where(
-                Conversation.id == conversation_id, Conversation.org_id == org_id
+                Conversation.id == conversation_id,
+                Conversation.org_id == org_id,
             )
         )
         if conversation_result.scalar_one_or_none() is None:
-            raise PublicOrganizationNotFoundError("Conversation disappeared during answer generation.")
-        db.add(Message(
-            org_id=org_id, conversation_id=conversation_id, role="customer", content=question
-        ))
-        db.add(Message(
-            org_id=org_id,
-            conversation_id=conversation_id,
-            role="ai",
-            content=(
-                "We're unable to verify an answer right now because the support assistant "
-                "is temporarily unavailable. I've sent your request to the support team."
-            ),
-        ))
+            raise PublicOrganizationNotFoundError(
+                "Conversation disappeared during answer generation."
+            ) from None
+        db.add(
+            Message(
+                org_id=org_id,
+                conversation_id=conversation_id,
+                role="customer",
+                content=question,
+            )
+        )
+        db.add(
+            Message(
+                org_id=org_id,
+                conversation_id=conversation_id,
+                role="ai",
+                content=(
+                    "We're unable to verify an answer right now because the support assistant "
+                    "is temporarily unavailable. I've sent your request to the support team."
+                ),
+            )
+        )
         await db.commit()
         return True
 
 
 async def start_public_conversation(
-    db: AsyncSession, *, organization_slug: str, name: str, email: str, message: str
+    db: AsyncSession,
+    *,
+    organization_slug: str,
+    name: str,
+    email: str,
+    message: str,
 ) -> dict:
     normalized_email = email.strip().lower()
-    if "@" not in normalized_email or normalized_email.startswith("@") or normalized_email.endswith("@"):
+    if (
+        "@" not in normalized_email
+        or normalized_email.startswith("@")
+        or normalized_email.endswith("@")
+    ):
         raise ValueError("Enter a valid email address.")
 
-    # Locking the organization row serializes first-contact customer creation for one tenant.
     org_result = await db.execute(
-        select(Organization).where(Organization.slug == organization_slug).with_for_update()
+        select(Organization)
+        .where(Organization.slug == organization_slug)
+        .with_for_update()
     )
     organization = org_result.scalar_one_or_none()
     if organization is None:
@@ -171,13 +211,20 @@ async def start_public_conversation(
 
     customer_result = await db.execute(
         select(Customer)
-        .where(Customer.org_id == organization.id, func.lower(Customer.email) == normalized_email)
+        .where(
+            Customer.org_id == organization.id,
+            func.lower(Customer.email) == normalized_email,
+        )
         .order_by(Customer.created_at.asc())
         .limit(1)
     )
     customer = customer_result.scalar_one_or_none()
     if customer is None:
-        customer = Customer(org_id=organization.id, email=normalized_email, name=name.strip())
+        customer = Customer(
+            org_id=organization.id,
+            email=normalized_email,
+            name=name.strip(),
+        )
         db.add(customer)
         await db.flush()
     elif not customer.name and name.strip():
@@ -194,14 +241,18 @@ async def start_public_conversation(
     await db.commit()
     await db.refresh(conversation)
 
-    # Public customer actors have no user account. The sentinel UUID is never persisted as an
-    # author; the RAG service only uses Actor.org_id and role to scope retrieval/message type.
     needs_human = await _answer_customer_message(
-        db, org_id=organization.id, conversation_id=conversation.id, question=message.strip()
+        db,
+        org_id=organization.id,
+        conversation_id=conversation.id,
+        question=message.strip(),
     )
     if needs_human:
         await conversation_service.escalate_conversation(
-            db, actor=None, conversation_id=conversation.id, priority="high"
+            db,
+            actor=None,
+            conversation_id=conversation.id,
+            priority="high",
         )
     await db.refresh(conversation)
     snapshot = await _thread_snapshot(db, conversation=conversation)
@@ -209,19 +260,30 @@ async def start_public_conversation(
 
 
 async def get_public_conversation(
-    db: AsyncSession, *, conversation_id: uuid.UUID, access_token: str
+    db: AsyncSession,
+    *,
+    conversation_id: uuid.UUID,
+    access_token: str,
 ) -> dict:
     conversation = await _get_authorized_conversation(
-        db, conversation_id=conversation_id, access_token=access_token
+        db,
+        conversation_id=conversation_id,
+        access_token=access_token,
     )
     return await _thread_snapshot(db, conversation=conversation)
 
 
 async def send_public_message(
-    db: AsyncSession, *, conversation_id: uuid.UUID, access_token: str, message: str
+    db: AsyncSession,
+    *,
+    conversation_id: uuid.UUID,
+    access_token: str,
+    message: str,
 ) -> dict:
     conversation = await _get_authorized_conversation(
-        db, conversation_id=conversation_id, access_token=access_token
+        db,
+        conversation_id=conversation_id,
+        access_token=access_token,
     )
     if conversation.status in {"resolved", "closed"}:
         raise PublicConversationClosedError()
@@ -231,41 +293,66 @@ async def send_public_message(
         raise ValueError("Message cannot be empty.")
 
     if conversation.status in {"escalated", "in_progress", "pending"}:
-        # Human handoff has happened: new customer messages return to the assigned agent.
         locked_result = await db.execute(
-            select(Conversation).where(
-                Conversation.id == conversation.id, Conversation.org_id == conversation.org_id
-            ).with_for_update()
+            select(Conversation)
+            .where(
+                Conversation.id == conversation.id,
+                Conversation.org_id == conversation.org_id,
+            )
+            .with_for_update()
         )
         conversation = locked_result.scalar_one()
         if conversation.status in {"resolved", "closed"}:
             raise PublicConversationClosedError()
-        db.add(Message(
-            org_id=conversation.org_id, conversation_id=conversation.id, role="customer", content=content
-        ))
+        db.add(
+            Message(
+                org_id=conversation.org_id,
+                conversation_id=conversation.id,
+                role="customer",
+                content=content,
+            )
+        )
         ticket_result = await db.execute(
-            select(Ticket).where(
-                Ticket.org_id == conversation.org_id, Ticket.conversation_id == conversation.id
-            ).order_by(Ticket.created_at.asc()).limit(1).with_for_update()
+            select(Ticket)
+            .where(
+                Ticket.org_id == conversation.org_id,
+                Ticket.conversation_id == conversation.id,
+            )
+            .order_by(Ticket.created_at.asc())
+            .limit(1)
+            .with_for_update()
         )
         ticket = ticket_result.scalar_one_or_none()
         if ticket is None:
             await conversation_service.escalate_conversation(
-                db, actor=None, conversation_id=conversation.id, priority="normal"
+                db,
+                actor=None,
+                conversation_id=conversation.id,
+                priority="normal",
             )
             await db.commit()
         else:
             if ticket.status not in {"resolved", "closed"}:
-                ticket.status = "in_progress" if ticket.assigned_agent_id else "open"
-                conversation.status = "in_progress" if ticket.assigned_agent_id else "escalated"
+                ticket.status = (
+                    "in_progress" if ticket.assigned_agent_id else "open"
+                )
+                conversation.status = (
+                    "in_progress" if ticket.assigned_agent_id else "escalated"
+                )
             await db.commit()
     else:
         needs_human = await _answer_customer_message(
-            db, org_id=conversation.org_id, conversation_id=conversation.id, question=content
+            db,
+            org_id=conversation.org_id,
+            conversation_id=conversation.id,
+            question=content,
         )
         if needs_human:
             await conversation_service.escalate_conversation(
-                db, actor=None, conversation_id=conversation.id, priority="high"
+                db,
+                actor=None,
+                conversation_id=conversation.id,
+                priority="high",
             )
 
     await db.refresh(conversation)

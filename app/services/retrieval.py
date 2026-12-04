@@ -1,6 +1,5 @@
 """
-Hybrid vector + full-text retrieval with reciprocal-rank fusion and optional cross-encoder
-reranking. Every result is tenant-scoped and tied to the document's current published version.
+Tenant-scoped hybrid retrieval with reciprocal-rank fusion and fail-closed reranking.
 """
 import math
 import uuid
@@ -39,7 +38,13 @@ def _published_chunk_filter(actor: Actor):
     )
 
 
-async def _vector_search(db: AsyncSession, *, actor: Actor, query_embedding: list[float], limit: int):
+async def _vector_search(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    query_embedding: list[float],
+    limit: int,
+):
     distance_expr = Chunk.embedding.cosine_distance(query_embedding)
     result = await db.execute(
         select(Chunk, distance_expr.label("distance"))
@@ -51,7 +56,13 @@ async def _vector_search(db: AsyncSession, *, actor: Actor, query_embedding: lis
     return result.all()
 
 
-async def _fulltext_search(db: AsyncSession, *, actor: Actor, query: str, limit: int):
+async def _fulltext_search(
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    query: str,
+    limit: int,
+):
     vector = func.to_tsvector(text("'english'"), Chunk.content)
     parsed_query = func.plainto_tsquery(text("'english'"), query)
     rank_expr = func.ts_rank_cd(vector, parsed_query)
@@ -72,15 +83,29 @@ async def _fulltext_search(db: AsyncSession, *, actor: Actor, query: str, limit:
 
 
 async def hybrid_search(
-    db: AsyncSession, *, actor: Actor, query: str, query_embedding: list[float],
+    db: AsyncSession,
+    *,
+    actor: Actor,
+    query: str,
+    query_embedding: list[float],
     top_n: int | None = None,
 ) -> list[RetrievedChunk]:
     settings = get_settings()
-    candidate_limit = top_n if top_n is not None else settings.rerank_candidate_pool_size
-    vector_rows = await _vector_search(
-        db, actor=actor, query_embedding=query_embedding, limit=candidate_limit
+    candidate_limit = (
+        top_n if top_n is not None else settings.rerank_candidate_pool_size
     )
-    fulltext_rows = await _fulltext_search(db, actor=actor, query=query, limit=candidate_limit)
+    vector_rows = await _vector_search(
+        db,
+        actor=actor,
+        query_embedding=query_embedding,
+        limit=candidate_limit,
+    )
+    fulltext_rows = await _fulltext_search(
+        db,
+        actor=actor,
+        query=query,
+        limit=candidate_limit,
+    )
 
     scores: dict[uuid.UUID, float] = {}
     chunks: dict[uuid.UUID, Chunk] = {}
@@ -94,8 +119,10 @@ async def hybrid_search(
     ordered_ids = sorted(scores, key=scores.__getitem__, reverse=True)
     return [
         RetrievedChunk(
-            chunk_id=chunk_id, document_id=chunks[chunk_id].document_id,
-            content=chunks[chunk_id].content, heading_path=chunks[chunk_id].heading_path,
+            chunk_id=chunk_id,
+            document_id=chunks[chunk_id].document_id,
+            content=chunks[chunk_id].content,
+            heading_path=chunks[chunk_id].heading_path,
             score=scores[chunk_id],
         )
         for chunk_id in ordered_ids[:candidate_limit]
@@ -105,33 +132,43 @@ async def hybrid_search(
 def rerank(query: str, candidates: list[RetrievedChunk]) -> list[RetrievedChunk]:
     if not candidates:
         return []
+
     settings = get_settings()
     try:
         scores = get_rerank_provider().score(
-            query=query, documents=[candidate.content for candidate in candidates]
+            query=query,
+            documents=[candidate.content for candidate in candidates],
         )
     except (RerankError, ValueError) as exc:
         logger.warning("rerank_failed_abstaining", error=str(exc))
         return []
+
     if len(scores) != len(candidates):
         logger.warning(
             "rerank_score_count_mismatch_abstaining",
-            expected=len(candidates), got=len(scores),
+            expected=len(candidates),
+            got=len(scores),
         )
         return []
+
     numeric_scores = [float(score) for score in scores]
     if not all(math.isfinite(score) for score in numeric_scores):
         logger.warning("rerank_returned_non_finite_score_abstaining")
         return []
-    numeric_scores = [float(score) for score in scores]
-    if not all(math.isfinite(score) for score in numeric_scores):
-        logger.warning("rerank_returned_non_finite_score_abstaining")
-        return []
+
+    ranked_pairs = sorted(
+        zip(candidates, numeric_scores, strict=True),
+        key=lambda pair: pair[1],
+        reverse=True,
+    )
     reranked = [
         RetrievedChunk(
-            chunk_id=candidate.chunk_id, document_id=candidate.document_id,
-            content=candidate.content, heading_path=candidate.heading_path, score=float(score),
+            chunk_id=candidate.chunk_id,
+            document_id=candidate.document_id,
+            content=candidate.content,
+            heading_path=candidate.heading_path,
+            score=score,
         )
-        for candidate, score in sorted(zip(candidates, numeric_scores, strict=True), key=lambda pair: pair[1], reverse=True)
+        for candidate, score in ranked_pairs
     ]
     return reranked[:settings.rerank_top_n]

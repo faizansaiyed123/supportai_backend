@@ -45,11 +45,19 @@ _MAX_PRIOR_TURNS_FOR_RETRIEVAL = 3
 
 
 async def _build_retrieval_query(
-    db: AsyncSession, *, conversation_id, current_question: str, current_message_id
+    db: AsyncSession,
+    *,
+    conversation_id,
+    current_question: str,
+    current_message_id,
+    message_role: str,
 ) -> str:
     result = await db.execute(
         select(Message)
-        .where(Message.conversation_id == conversation_id, Message.role.in_(["customer", "internal"]))
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.role == message_role,
+        )
         .order_by(Message.created_at.desc())
         .limit(_MAX_PRIOR_TURNS_FOR_RETRIEVAL + 1)
     )
@@ -106,7 +114,7 @@ def _has_sufficient_evidence(question: str, chunks: list[RetrievedChunk]) -> boo
     evidence_terms = _meaningful_terms(" ".join(chunk.content for chunk in chunks[:3]))
     overlap = len(query_terms & evidence_terms)
     coverage = overlap / len(query_terms)
-    minimum_matches = 1
+    minimum_matches = min(2, len(query_terms))
     return overlap >= minimum_matches and coverage >= settings.rag_min_keyword_coverage
 
 
@@ -136,8 +144,11 @@ async def answer_question(
     await db.flush()
 
     retrieval_query = await _build_retrieval_query(
-        db, conversation_id=conversation.id, current_question=question,
+        db,
+        conversation_id=conversation.id,
+        current_question=question,
         current_message_id=user_message.id,
+        message_role="customer" if actor.role == "customer" else "internal",
     )
     try:
         embedding_provider = get_embedding_provider()
@@ -157,8 +168,13 @@ async def answer_question(
         # Fail closed: do not ask a generative model to improvise when retrieval produced no
         # evidence. This is safer and cheaper than generating a plausible but unsupported answer.
         answer_text = (
-            "I couldn't find verified information for this request in the company's support "
-            "knowledge. I've sent it to the support team so a human agent can help."
+            "I couldn't find verified information in the company's support knowledge. "
+            "Please review the sources or ask a support teammate."
+            if actor.role != "customer"
+            else (
+                "I couldn't find verified information for this request in the company's support "
+                "knowledge. I've sent it to the support team so a human agent can help."
+            )
         )
     else:
         try:
@@ -168,8 +184,12 @@ async def answer_question(
             )
         except GenerationError as exc:
             answer_text = (
-                "I'm unable to generate a verified response right now. A human support agent "
-                "will need to help with this request."
+                "I can't produce a verified customer answer right now. Please handle this request manually."
+                if actor.role != "customer"
+                else (
+                    "I'm unable to generate a verified response right now. A human support agent "
+                    "will need to help with this request."
+                )
             )
             low_confidence = True
             logger.error("rag_generation_failed", conversation_id=str(conversation.id), error=str(exc))
