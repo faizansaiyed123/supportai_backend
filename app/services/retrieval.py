@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.base import RerankError
 from app.ai.factory import get_rerank_provider
 from app.api.deps import Actor
 from app.core.config import get_settings
@@ -135,23 +134,31 @@ def rerank(query: str, candidates: list[RetrievedChunk]) -> list[RetrievedChunk]
 
     settings = get_settings()
     try:
-        scores = get_rerank_provider().score(
-            query=query,
-            documents=[candidate.content for candidate in candidates],
+        raw_scores = list(
+            get_rerank_provider().score(
+                query=query,
+                documents=[candidate.content for candidate in candidates],
+            )
         )
-    except (RerankError, ValueError) as exc:
-        logger.warning("rerank_failed_abstaining", error=str(exc))
+        numeric_scores = [float(score) for score in raw_scores]
+    except Exception as exc:
+        # Reranking is an optional quality gate. Any provider/model contract failure must
+        # result in an abstention at the RAG layer, never an unverified hybrid-order answer.
+        logger.warning(
+            "rerank_failed_abstaining",
+            error_type=type(exc).__name__,
+            error=str(exc),
+        )
         return []
 
-    if len(scores) != len(candidates):
+    if len(numeric_scores) != len(candidates):
         logger.warning(
             "rerank_score_count_mismatch_abstaining",
             expected=len(candidates),
-            got=len(scores),
+            got=len(numeric_scores),
         )
         return []
 
-    numeric_scores = [float(score) for score in scores]
     if not all(math.isfinite(score) for score in numeric_scores):
         logger.warning("rerank_returned_non_finite_score_abstaining")
         return []
@@ -161,7 +168,7 @@ def rerank(query: str, candidates: list[RetrievedChunk]) -> list[RetrievedChunk]
         key=lambda pair: pair[1],
         reverse=True,
     )
-    reranked = [
+    return [
         RetrievedChunk(
             chunk_id=candidate.chunk_id,
             document_id=candidate.document_id,
@@ -169,6 +176,5 @@ def rerank(query: str, candidates: list[RetrievedChunk]) -> list[RetrievedChunk]
             heading_path=candidate.heading_path,
             score=score,
         )
-        for candidate, score in ranked_pairs
+        for candidate, score in ranked_pairs[: settings.rerank_top_n]
     ]
-    return reranked[:settings.rerank_top_n]
