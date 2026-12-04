@@ -154,9 +154,18 @@ async def logout(
     db: AsyncSession = Depends(get_db),
 ):
     # The HttpOnly refresh cookie itself authorizes revoking only this browser session.
+    # Keep the endpoint non-public when no session credential is presented, but do not
+    # require the access token or active membership: a revoked member must still be able
+    # to clear their browser session.
+    raw_refresh_token = request.cookies.get(_REFRESH_COOKIE_NAME)
+    if not raw_refresh_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No refresh token",
+        )
     await auth_service.revoke_refresh_session(
         db,
-        raw_refresh_token=request.cookies.get(_REFRESH_COOKIE_NAME),
+        raw_refresh_token=raw_refresh_token,
     )
     response.delete_cookie(_REFRESH_COOKIE_NAME, path=_REFRESH_COOKIE_PATH)
 
