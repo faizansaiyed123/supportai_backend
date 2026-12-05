@@ -37,7 +37,12 @@ async def create_conversation(
         )
         if result.scalar_one_or_none() is None:
             raise ConversationNotFoundError()
-    conversation = Conversation(org_id=actor.org_id, customer_id=customer_id, status="open")
+    conversation = Conversation(
+        org_id=actor.org_id,
+        customer_id=customer_id,
+        status="open",
+        assigned_agent_id=actor.user_id if actor.role == "agent" else None,
+    )
     db.add(conversation)
     await db.commit()
     await db.refresh(conversation)
